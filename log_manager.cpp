@@ -19,7 +19,9 @@
 #include <sdbusplus/vtable.hpp>
 #include <xyz/openbmc_project/State/Host/server.hpp>
 
+#include <array>
 #include <cassert>
+#include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -583,42 +585,415 @@ size_t Manager::eraseAll()
                        "ERROR", e);
         }
     }
-    size_t entriesSize = entries.size();
-    auto iter = entries.begin();
-    if (logIDWithHwIsolation.empty())
+
+    // Move the persisted files into the trash directory with one rename per
+    // directory; systemd-tmpfiles removes them from there (see
+    // dist/phosphor-logging-trash.conf). Removing two files per entry here,
+    // on a file system mounted with the sync option, can block this
+    // (single) thread for tens of seconds with a full log, so that
+    // Logging.Create calls from other services time out.
+    // A small log is cleared quickly enough the old way.
+    //
+    // Not with REDUNDANT_BMC: there the entry files reach the peer BMC
+    // through phosphor-data-sync, which watches the errors directory with
+    // inotify, and the peer erases an entry when its file is deleted. A
+    // watch follows the directory, not its name, so after the directory is
+    // renamed away the deletes would not reach the peer and entries created
+    // later would not be synced. Each file is removed in place there.
+    std::optional<fs::path> staged;
+    if constexpr (!REDUNDANT_BMC)
     {
-        while (iter != entries.end())
+        if (entries.size() >= stagingMinEntries)
         {
-            auto e = iter->first;
-            ++iter;
-            erase(e);
+            staged = stageFilesForRemoval();
         }
     }
-    else
-    {
-        while (iter != entries.end())
+    fileRemovalStaged = staged.has_value();
+
+    std::set<uint32_t> erased;
+    std::set<std::string> erasedArtifacts;
+    auto eraseOne = [this, &erased, &erasedArtifacts](uint32_t id) {
+        std::vector<std::string> artifacts;
+        if (fileRemovalStaged)
         {
-            auto e = iter->first;
-            ++iter;
-            try
+            artifacts = artifactFiles(id);
+        }
+        erase(id);
+        if (!entries.contains(id))
+        {
+            erased.insert(id);
+            erasedArtifacts.insert(artifacts.begin(), artifacts.end());
+        }
+    };
+
+    size_t entriesSize = entries.size();
+    try
+    {
+        auto iter = entries.begin();
+        if (logIDWithHwIsolation.empty())
+        {
+            while (iter != entries.end())
             {
-                if (!std::ranges::contains(logIDWithHwIsolation, e))
+                auto e = iter->first;
+                ++iter;
+                eraseOne(e);
+            }
+        }
+        else
+        {
+            while (iter != entries.end())
+            {
+                auto e = iter->first;
+                ++iter;
+                try
                 {
-                    erase(e);
+                    if (!std::ranges::contains(logIDWithHwIsolation, e))
+                    {
+                        eraseOne(e);
+                    }
+                    else
+                    {
+                        entriesSize--;
+                    }
                 }
-                else
+                catch (const sdbusplus::xyz::openbmc_project::Common::Error::
+                           Unavailable& e)
                 {
                     entriesSize--;
                 }
             }
-            catch (const sdbusplus::xyz::openbmc_project::Common::Error::
-                       Unavailable& e)
+        }
+    }
+    catch (...)
+    {
+        fileRemovalStaged = false;
+        if (staged)
+        {
+            finishStagedFiles(*staged, erased, erasedArtifacts);
+        }
+        throw;
+    }
+
+    fileRemovalStaged = false;
+    if (staged)
+    {
+        auto path = finishStagedFiles(*staged, erased, erasedArtifacts);
+        lg2::info("Erased {COUNT} entries, their files were moved to {PATH}",
+                  "COUNT", erased.size(), "PATH", path);
+    }
+    return entriesSize;
+}
+
+fs::path Manager::finishStagedFiles(
+    const fs::path& staged, const std::set<uint32_t>& erased,
+    const std::set<std::string>& erasedArtifacts)
+{
+    if (!returnKeptFiles(staged, erased, erasedArtifacts))
+    {
+        // A file of a kept entry may still be in the staging directory:
+        // leave it in clearing/, so that recoverUnfinishedClears() moves the
+        // files back at the next start instead of systemd-tmpfiles removing
+        // them.
+        lg2::error("Not every kept file was moved back, {PATH} is left for "
+                   "the next start",
+                   "PATH", staged);
+        return staged;
+    }
+    return commitStagedFiles(staged);
+}
+
+fs::path Manager::commitStagedFiles(const fs::path& staged)
+{
+    // Only now, with the files of the entries that were kept moved back,
+    // may the files be removed: move the directory from clearing/ to trash/,
+    // where systemd-tmpfiles removes it (dist/phosphor-logging-trash.conf).
+    // A restart before this point moves every file back (see
+    // recoverUnfinishedClears()), so a kept entry never loses its files.
+    auto committed = paths::trash() / staged.filename();
+    std::error_code ec;
+    fs::create_directories(paths::trash(), ec);
+    fs::rename(staged, committed, ec);
+    if (ec)
+    {
+        // Only files of erased entries are left: remove them here.
+        lg2::error("Cannot move {PATH} to the trash ({ERROR}), removing it",
+                   "PATH", staged, "ERROR", ec.message());
+        fs::remove_all(staged, ec);
+        return staged;
+    }
+    return committed;
+}
+
+void Manager::rollBackStagedFiles(const fs::path& staged)
+{
+    for (const auto& live :
+         {paths::error(), paths::error_json(), paths::artifact()})
+    {
+        std::error_code ec;
+        auto aside = staged / live.filename();
+        if (!fs::exists(aside, ec))
+        {
+            continue;
+        }
+        fs::create_directories(live, ec);
+
+        std::vector<fs::path> files;
+        for (const auto& f : fs::directory_iterator(aside, ec))
+        {
+            files.push_back(f.path());
+        }
+        for (const auto& f : files)
+        {
+            auto target = live / f.filename();
+            if (fs::exists(target, ec))
             {
-                entriesSize--;
+                continue;
+            }
+            fs::rename(f, target, ec);
+            if (ec)
+            {
+                lg2::error("Cannot move {PATH} back: {ERROR}", "PATH", f,
+                           "ERROR", ec.message());
             }
         }
     }
-    return entriesSize;
+}
+
+std::optional<fs::path> Manager::stageFilesForRemoval()
+{
+    std::error_code ec;
+    auto stage =
+        paths::clearing() /
+        (std::to_string(entryId) + '-' +
+         std::to_string(steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(stage, ec);
+    if (ec)
+    {
+        lg2::error("Cannot create {PATH} for the cleared entries: {ERROR}",
+                   "PATH", stage, "ERROR", ec.message());
+        return std::nullopt;
+    }
+
+    // The event extension artifacts (for example CPER Raw records) are
+    // removed by the extensions' onDelete(); with their directory moved
+    // aside, that finds no file and the files are removed with the rest.
+    const std::array<std::pair<fs::path, fs::path>, 3> dirs{
+        {{paths::error(), stage / paths::error().filename()},
+         {paths::error_json(), stage / paths::error_json().filename()},
+         {paths::artifact(), stage / paths::artifact().filename()}}};
+    // moved: directories renamed aside and recreated empty. stuck: a
+    // directory renamed aside that could neither be recreated nor moved
+    // back; its files must not be removed.
+    size_t moved = 0;
+    bool stuck = false;
+    for (const auto& [live, aside] : dirs)
+    {
+        if (!fs::exists(live, ec))
+        {
+            ++moved;
+            continue;
+        }
+        fs::rename(live, aside, ec);
+        if (!ec)
+        {
+            fs::create_directory(live, ec);
+            if (ec)
+            {
+                std::error_code ec2;
+                fs::rename(aside, live, ec2);
+                stuck = static_cast<bool>(ec2);
+            }
+        }
+        if (ec)
+        {
+            lg2::error("Cannot move {PATH} aside: {ERROR}", "PATH", live,
+                       "ERROR", ec.message());
+            break;
+        }
+        ++moved;
+    }
+
+    if (moved != dirs.size())
+    {
+        // Undo the directories already moved, then let the caller remove
+        // the files one by one.
+        for (size_t i = 0; i < moved; ++i)
+        {
+            const auto& [live, aside] = dirs[i];
+            if (fs::exists(aside, ec))
+            {
+                fs::remove(live, ec);
+                fs::rename(aside, live, ec);
+                stuck = stuck || static_cast<bool>(ec);
+            }
+        }
+        if (stuck)
+        {
+            // Never remove these files: move them back now if possible,
+            // and again at the next start (the directory stays in
+            // clearing/).
+            lg2::error("Cannot restore the entry directories, files left in "
+                       "{PATH}",
+                       "PATH", stage);
+            rollBackStagedFiles(stage);
+        }
+        else
+        {
+            fs::remove_all(stage, ec);
+        }
+        return std::nullopt;
+    }
+    return stage;
+}
+
+std::vector<std::string> Manager::artifactFiles(uint32_t id) const
+{
+    // Collect every string in the extensions' persisted data that names a
+    // file in the artifact directory, whatever the key.
+    std::vector<std::string> files;
+    auto entry = entries.find(id);
+    if (entry == entries.end())
+    {
+        return files;
+    }
+    const auto dir = paths::artifact();
+    std::function<void(const nlohmann::json&)> walk =
+        [&](const nlohmann::json& j) {
+            if (j.is_string())
+            {
+                fs::path p{j.get<std::string>()};
+                if (p.parent_path() == dir)
+                {
+                    files.push_back(p.filename().string());
+                }
+            }
+            else if (j.is_structured())
+            {
+                for (const auto& v : j)
+                {
+                    walk(v);
+                }
+            }
+        };
+    for (const auto& extension : entry->second->getEventExtensions())
+    {
+        try
+        {
+            walk(extension->serialize());
+        }
+        catch (const std::exception& e)
+        {
+            lg2::error("Cannot read the artifacts of entry {ID}: {ERROR}", "ID",
+                       id, "ERROR", e);
+        }
+    }
+    return files;
+}
+
+bool Manager::returnKeptFiles(const fs::path& staged,
+                              const std::set<uint32_t>& erased,
+                              const std::set<std::string>& erasedArtifacts)
+{
+    bool allBack = true;
+    // A directory that was not moved aside is not an error; any other
+    // failure to list one means its kept files may still be in it.
+    auto listed = [&allBack](const fs::path& dir, const std::error_code& ec) {
+        if (ec && ec != std::errc::no_such_file_or_directory)
+        {
+            lg2::error("Cannot read {PATH}: {ERROR}", "PATH", dir, "ERROR",
+                       ec.message());
+            allBack = false;
+        }
+    };
+
+    // Artifacts: only the files of erased entries stay to be removed.
+    {
+        std::error_code ec;
+        const auto live = paths::artifact();
+        const auto aside = staged / live.filename();
+        std::vector<fs::path> files;
+        for (const auto& f : fs::directory_iterator(aside, ec))
+        {
+            files.push_back(f.path());
+        }
+        listed(aside, ec);
+        for (const auto& f : files)
+        {
+            if (erasedArtifacts.contains(f.filename().string()))
+            {
+                continue;
+            }
+            fs::rename(f, live / f.filename(), ec);
+            if (ec)
+            {
+                lg2::error("Cannot move {PATH} back: {ERROR}", "PATH", f,
+                           "ERROR", ec.message());
+                allBack = false;
+            }
+        }
+    }
+
+    for (const auto& live : {paths::error(), paths::error_json()})
+    {
+        std::error_code ec;
+        auto aside = staged / live.filename();
+        std::vector<fs::path> files;
+        for (const auto& f : fs::directory_iterator(aside, ec))
+        {
+            files.push_back(f.path());
+        }
+        listed(aside, ec);
+
+        for (const auto& f : files)
+        {
+            // Entry files are named <id> (cereal) and <id>.json (JSON).
+            auto name = f.filename().string();
+            if (name.ends_with(".json"))
+            {
+                name.resize(name.size() - 5);
+            }
+            uint32_t id = 0;
+            auto [ptr, err] =
+                std::from_chars(name.data(), name.data() + name.size(), id);
+            if (err == std::errc{} && ptr == name.data() + name.size() &&
+                erased.contains(id))
+            {
+                continue;
+            }
+
+            // Not an erased entry (kept by an extension, or not an entry
+            // file): put it back where it was.
+            fs::rename(f, live / f.filename(), ec);
+            if (ec)
+            {
+                lg2::error("Cannot move {PATH} back: {ERROR}", "PATH", f,
+                           "ERROR", ec.message());
+                allBack = false;
+            }
+        }
+    }
+    return allBack;
+}
+
+void Manager::recoverUnfinishedClears()
+{
+    // A directory in clearing/ is what a restart in the middle of
+    // eraseAll() leaves: files of the entries it kept may still be in it.
+    // Move every file back (restore() then reads them as before the clear)
+    // and move the rest to the trash.
+    std::error_code ec;
+    std::vector<fs::path> unfinished;
+    for (const auto& d : fs::directory_iterator(paths::clearing(), ec))
+    {
+        unfinished.push_back(d.path());
+    }
+    for (const auto& d : unfinished)
+    {
+        lg2::info("Moving back the files of an unfinished clear from {PATH}",
+                  "PATH", d);
+        rollBackStagedFiles(d);
+        commitStagedFiles(d);
+    }
 }
 
 void Manager::erase(uint32_t entryId)
@@ -655,16 +1030,20 @@ void Manager::erase(uint32_t entryId)
         // entry is removed.
         entryFound->second->cleanupExtensions();
 
-        // Delete the persistent representation of this error.
-        if constexpr (PERSIST_CEREAL)
+        // Delete the persistent representation of this error, unless
+        // eraseAll() moved the files aside to remove them later.
+        if (!fileRemovalStaged)
         {
-            fs::path errorPath(paths::error());
-            errorPath /= std::to_string(entryId);
-            fs::remove(errorPath);
+            if constexpr (PERSIST_CEREAL)
+            {
+                fs::path errorPath(paths::error());
+                errorPath /= std::to_string(entryId);
+                fs::remove(errorPath);
+            }
+            fs::path jsonPath(paths::error_json());
+            jsonPath /= std::to_string(entryId) + ".json";
+            fs::remove(jsonPath);
         }
-        fs::path jsonPath(paths::error_json());
-        jsonPath /= std::to_string(entryId) + ".json";
-        fs::remove(jsonPath);
 
         auto removeId = [](std::list<uint32_t>& ids, uint32_t id) {
             auto it = std::find(ids.begin(), ids.end(), id);
@@ -707,6 +1086,8 @@ void Manager::erase(uint32_t entryId)
 
 void Manager::restore()
 {
+    recoverUnfinishedClears();
+
     auto sanity = [](const auto& id, const auto& restoredId) {
         return id == restoredId;
     };

@@ -1,0 +1,8 @@
+[Unit]
+Description=Remove the files of cleared event log entries
+
+[Path]
+DirectoryNotEmpty=/var/lib/phosphor-logging/trash
+
+[Install]
+WantedBy=multi-user.target

@@ -24,4 +24,14 @@ auto artifact() -> std::filesystem::path
     return std::filesystem::path(PERSIST_PATH_ROOT) / "artifacts";
 }
 
+auto clearing() -> std::filesystem::path
+{
+    return std::filesystem::path(PERSIST_PATH_ROOT) / "clearing";
+}
+
+auto trash() -> std::filesystem::path
+{
+    return std::filesystem::path(PERSIST_PATH_ROOT) / "trash";
+}
+
 } // namespace phosphor::logging::paths

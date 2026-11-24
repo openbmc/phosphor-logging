@@ -1,0 +1,8 @@
+[Unit]
+Description=Remove the files of cleared event log entries
+
+[Service]
+Type=oneshot
+ExecStart=systemd-tmpfiles --clean phosphor-logging-trash.conf
+Nice=19
+IOSchedulingClass=idle
