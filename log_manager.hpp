@@ -19,6 +19,11 @@
 
 #include <filesystem>
 #include <list>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace phosphor
 {
@@ -336,6 +341,66 @@ class Manager : public details::ServerObject<details::ManagerIface>
     bool refreshFromDisk(uint32_t id);
 
     /**
+     * @brief Move the persisted entry files out of the live directories
+     *        before a clear of all entries.
+     *
+     * Renames the errors, errors-json and artifacts directories into a new
+     * directory under paths::clearing() and recreates them empty. This is
+     * one rename per directory instead of two or three unlinks per entry,
+     * so the clear does not block the D-Bus loop while the file system
+     * (which may be mounted with the sync option) removes thousands of
+     * files.
+     *
+     * @return The staging directory, or std::nullopt if the files could not
+     *         be moved (the caller then removes the files one by one).
+     */
+    std::optional<std::filesystem::path> stageFilesForRemoval();
+
+    /**
+     * @brief Move a staging directory, whose kept files are back in place,
+     *        to paths::trash(), where systemd-tmpfiles removes it.
+     *
+     * @param[in] staged - The staging directory from stageFilesForRemoval().
+     * @return The directory in the trash.
+     */
+    std::filesystem::path commitStagedFiles(
+        const std::filesystem::path& staged);
+
+    /**
+     * @brief Move every file of a staging directory back into the live
+     *        directories (files that already exist there are left).
+     *
+     * @param[in] staged - The staging directory.
+     */
+    void rollBackStagedFiles(const std::filesystem::path& staged);
+
+    /**
+     * @brief Move the files of entries that were not erased back into the
+     *        live directories.
+     *
+     * @param[in] staged - The staging directory from stageFilesForRemoval().
+     * @param[in] erased - The IDs of the entries that were erased.
+     * @param[in] erasedArtifacts - The artifact file names of those entries.
+     */
+    void returnKeptFiles(const std::filesystem::path& staged,
+                         const std::set<uint32_t>& erased,
+                         const std::set<std::string>& erasedArtifacts);
+
+    /**
+     * @brief The names of the files in the artifact directory that the
+     *        event extensions of an entry refer to.
+     *
+     * @param[in] id - The entry ID.
+     */
+    std::vector<std::string> artifactFiles(uint32_t id) const;
+
+    /**
+     * @brief Move back the files of clears that a restart interrupted (their
+     *        directories are still in paths::clearing()).
+     */
+    void recoverUnfinishedClears();
+
+    /**
      * @brief Handles inotify events for the error entry directory.
      *
      * @param[in] io - The event source object.
@@ -460,6 +525,15 @@ class Manager : public details::ServerObject<details::ManagerIface>
      * @brief Reference to the sd-event wrapper used to register event sources.
      */
     sdeventplus::Event event;
+
+    /** @brief eraseAll() removes the files of fewer entries directly. */
+    static constexpr size_t stagingMinEntries = 50;
+
+    /**
+     * @brief Set while eraseAll() runs on staged files: erase() then leaves
+     *        the files to the trash.
+     */
+    bool fileRemovalStaged = false;
 
     /**
      * @brief File descriptor returned by inotify_init1() for the error entry

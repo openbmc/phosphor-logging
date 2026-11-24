@@ -7,8 +7,18 @@ install_data(
     [
         'xyz.openbmc_project.Logging.service',
         'xyz.openbmc_project.Syslog.Config.service',
+        'phosphor-logging-trash-clean.path',
+        'phosphor-logging-trash-clean.service',
     ],
     install_dir: systemd_system_unit_dir,
+)
+
+install_data(
+    'phosphor-logging-trash.conf',
+    install_dir: dependency('systemd').get_variable(
+        'tmpfilesdir',
+        pkgconfig_define: ['prefix', get_option('prefix')],
+    ),
 )
 
 if get_option('cper-processor').allowed()
