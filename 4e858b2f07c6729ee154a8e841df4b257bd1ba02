@@ -1,0 +1,140 @@
+{
+  "comments": [
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "3a01b5b2_68043c68",
+        "filename": "lib/lg2_log_control.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 95,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-01T12:54:31Z",
+      "side": 1,
+      "message": "why are we manually building a dbus interface?  Define a binding for this in PDI.",
+      "revId": "4e858b2f07c6729ee154a8e841df4b257bd1ba02",
+      "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
+    },
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "07a92f27_1f5d84f9",
+        "filename": "lib/lg2_log_control.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 106,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-01T12:54:31Z",
+      "side": 1,
+      "message": "This constructor will not interoperate with the sdbusplus::async code.",
+      "revId": "4e858b2f07c6729ee154a8e841df4b257bd1ba02",
+      "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
+    },
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "16957836_efcef989",
+        "filename": "lib/lg2_logger.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 270,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-01T12:54:31Z",
+      "side": 1,
+      "message": "Can you move this logic to the class?",
+      "revId": "4e858b2f07c6729ee154a8e841df4b257bd1ba02",
+      "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
+    },
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "b59cfbdf_d8fbf1ba",
+        "filename": "lib/lg2_logger.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 364,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-01T12:54:31Z",
+      "side": 1,
+      "message": "I\u0027d prefer the class deal with the load details. Otherwise you\u0027re bleeding implementation details. Have the class give a raw bool/level and not an atomic as part of a function call return. \n\nI wonder if there is really a strong reason to deal with the compute overhead of atomicity anyhow. Does it really matter if we enable debug usec after the dbus call?",
+      "revId": "4e858b2f07c6729ee154a8e841df4b257bd1ba02",
+      "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
+    },
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "8311c5ea_3897852b",
+        "filename": "lib/lg2_logger.hpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 11,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-01T12:54:31Z",
+      "side": 1,
+      "message": "Why isn\u0027t this part of the class?  A freestanding global seems like clutter. (You can make it a static in the class)",
+      "revId": "4e858b2f07c6729ee154a8e841df4b257bd1ba02",
+      "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
+    },
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "3dfcc81d_682909ff",
+        "filename": "test/lg2_log_control_test.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 17,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-01T12:54:31Z",
+      "side": 1,
+      "message": "Prefer some random number used as a suffix here also to avoid cross process test case failures.",
+      "revId": "4e858b2f07c6729ee154a8e841df4b257bd1ba02",
+      "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
+    },
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "d79e7e9a_a2ffbea8",
+        "filename": "test/lg2_log_control_test.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 49,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-01T12:54:31Z",
+      "side": 1,
+      "message": "Please write this using the async support. It is much cleaner to create a dbus client.",
+      "revId": "4e858b2f07c6729ee154a8e841df4b257bd1ba02",
+      "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
+    },
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "a349f5ab_69ff1834",
+        "filename": "test/lg2_log_control_test.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 106,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-01T12:54:31Z",
+      "side": 1,
+      "message": "Can we be more specific on the exception?",
+      "revId": "4e858b2f07c6729ee154a8e841df4b257bd1ba02",
+      "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
+    }
+  ]
+}
