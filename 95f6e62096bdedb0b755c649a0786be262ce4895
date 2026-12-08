@@ -18,6 +18,24 @@
       "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
     },
     {
+      "unresolved": false,
+      "key": {
+        "uuid": "8e038ce2_39f72502",
+        "filename": "/COMMIT_MSG",
+        "patchSetId": 1
+      },
+      "lineNbr": 7,
+      "author": {
+        "id": 1002701
+      },
+      "writtenOn": "2026-12-08T01:16:03Z",
+      "side": 1,
+      "message": "Done in patch set 2. log-manager now only renames the entry directories into clearing/, moves back the files it must keep, and moves the rest to trash/. It removes nothing itself: phosphor-logging-trash.conf (age 0) with systemd-tmpfiles does that, started by phosphor-logging-trash-clean.path when trash/ is not empty, at idle I/O priority. The recipe has to enable the path unit (noted in the commit message).",
+      "parentUuid": "774b38fa_218b0e49",
+      "revId": "95f6e62096bdedb0b755c649a0786be262ce4895",
+      "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
+    },
+    {
       "unresolved": true,
       "key": {
         "uuid": "e2b6d127_8e75588c",
@@ -31,6 +49,24 @@
       "writtenOn": "2026-11-23T09:02:33Z",
       "side": 1,
       "message": "Why is staging skipped with REDUNDANT_BMC?",
+      "revId": "95f6e62096bdedb0b755c649a0786be262ce4895",
+      "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "1b3f1689_fd39a34a",
+        "filename": "log_manager.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 595,
+      "author": {
+        "id": 1002701
+      },
+      "writtenOn": "2026-12-08T01:16:03Z",
+      "side": 1,
+      "message": "With REDUNDANT_BMC, phosphor-data-sync sends the entry files to the peer BMC from an inotify watch on the errors directory, and the peer erases an entry when its file is deleted. An inotify watch follows the directory inode, not its name, so after the directory is renamed away the deletes would not reach the peer and entries created later would not be synced. So that build removes each file in place, as before. Patch set 2 says this in a comment and in the commit message.",
+      "parentUuid": "e2b6d127_8e75588c",
       "revId": "95f6e62096bdedb0b755c649a0786be262ce4895",
       "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
     }
