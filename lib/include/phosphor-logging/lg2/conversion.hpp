@@ -296,6 +296,7 @@ static auto log_convert(const char* h, log_flag<Fs...> f, V&& v)
 }
 
 template <log_flags... Fs, has_to_string V>
+    requires(!sdbusplus_enum<V>)
 static auto log_convert(const char* h, log_flag<Fs...> f, V&& v)
 {
     // Compile-time checks for valid formatting flags.
