@@ -97,3 +97,10 @@ option(
     value: 'disabled',
     description: 'Enable CPER processing daemon',
 )
+
+option(
+    'rack-unit-position-fallback',
+    type: 'string',
+    value: '',
+    description: 'AMD event log RackUnitPosition while the location code is unknown',
+)

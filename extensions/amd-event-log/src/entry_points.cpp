@@ -1,4 +1,5 @@
 #include "ael_info.hpp"
+#include "ael_location.hpp"
 #include "ael_metadata.hpp"
 #include "amd_afid_utils.hpp"
 #include "extensions.hpp"
@@ -50,9 +51,9 @@ static nlohmann::json createAMDMetadata(const AFIDInfo& info)
     {
         amdMetadata[fields::Schema] = staticInfo.schema;
     }
-    if (!staticInfo.rackUnitPosition.empty())
+    if (auto location = rackUnitLocation().get())
     {
-        amdMetadata[fields::RackUnitPosition] = staticInfo.rackUnitPosition;
+        amdMetadata[fields::RackUnitPosition] = *location;
     }
 
     return amdMetadata;
@@ -114,5 +115,15 @@ static void amdRuntimeMetadataProvider(
  * Register AMD runtime metadata provider.
  */
 REGISTER_RUNTIME_METADATA_PROVIDER(amdRuntimeMetadataProvider);
+
+/**
+ * Start following the rack unit's location code.
+ */
+static void watchRackUnitLocation(internal::Manager& /*manager*/)
+{
+    rackUnitLocation().watch(sdbusplus::bus::new_default());
+}
+
+REGISTER_EXTENSION_FUNCTION(watchRackUnitLocation);
 
 } // namespace phosphor::logging::extensions::ael

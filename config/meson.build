@@ -22,6 +22,11 @@ conf_data.set(
     get_option('runtime-metadata-plugin'),
 )
 
+conf_data.set(
+    'rack_unit_position_fallback',
+    get_option('rack-unit-position-fallback'),
+)
+
 cereal_persist = get_option('cereal-persist')
 if not cereal_persist and redundant_bmc
     error('cereal-persistence is required when redundant-bmc is enabled')

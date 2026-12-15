@@ -12,4 +12,7 @@ static constexpr bool REDUNDANT_BMC = @redundant_bmc@;
 static constexpr auto RUNTIME_METADATA_PLUGIN = "@runtime_metadata_plugin@";
 static constexpr bool PERSIST_CEREAL = @persist_cereal@;
 
+static constexpr auto RACK_UNIT_POSITION_FALLBACK =
+    "@rack_unit_position_fallback@";
+
 // vim: ft=cpp

@@ -27,6 +27,7 @@ subdir('redfish')
 ael_sources = files(
     'amd_afid_utils.cpp',
     'ael_info.cpp',
+    'ael_location.cpp',
     'entry_points.cpp',
 )
 
