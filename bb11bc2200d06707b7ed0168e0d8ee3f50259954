@@ -22,6 +22,30 @@
       },
       "revId": "bb11bc2200d06707b7ed0168e0d8ee3f50259954",
       "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "3bd614d9_6389e525",
+        "filename": "/COMMIT_MSG",
+        "patchSetId": 3
+      },
+      "lineNbr": 13,
+      "author": {
+        "id": 1002833
+      },
+      "writtenOn": "2026-12-15T14:30:24Z",
+      "side": 1,
+      "message": "CALLOUT_DEVICE_PATH is what I meant, I updated the other review accordingly.",
+      "parentUuid": "1ebc953b_03d2a7f2",
+      "range": {
+        "startLine": 13,
+        "startChar": 9,
+        "endLine": 13,
+        "endChar": 28
+      },
+      "revId": "bb11bc2200d06707b7ed0168e0d8ee3f50259954",
+      "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
     }
   ]
 }
